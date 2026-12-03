@@ -70,7 +70,15 @@ func audit(ctx context.Context, cfg map[string]string, q store.AuditQuery) store
 	res.State = store.AuditUnknown
 	res.Detail = "小米未开放审核状态查询"
 	res.VersionName, res.VersionCode = q.VersionName, q.VersionCode
-	if info == nil || info.OnlineVersionCode == nil {
+	if info == nil {
+		return res
+	}
+	// A package-only query targets the package version Xiaomi reports.
+	// An explicit build stays the target even if another build is newer.
+	if q.VersionCode == 0 {
+		res.VersionName, res.VersionCode = info.VersionName, int32(info.VersionCode)
+	}
+	if info.OnlineVersionCode == nil {
 		return res
 	}
 	res.LiveVersionCode = *info.OnlineVersionCode
@@ -80,6 +88,11 @@ func audit(ctx context.Context, cfg map[string]string, q store.AuditQuery) store
 	}
 	if int(res.LiveVersionCode) == info.VersionCode {
 		res.LiveVersionName = info.VersionName
+	}
+	if res.VersionCode > 0 && res.VersionCode == res.LiveVersionCode {
+		res.State = store.AuditApproved
+		res.Detail = fmt.Sprintf("目标构建 %d 已在架", res.LiveVersionCode)
+		return res
 	}
 	res.Detail += fmt.Sprintf("，当前在架构建号为 %d", res.LiveVersionCode)
 	return res
