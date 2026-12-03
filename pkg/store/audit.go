@@ -53,8 +53,8 @@ type AuditResult struct {
 	// the latest submitted/under-review iteration the store reports. They
 	// are best-effort: a store with no version field in its audit API
 	// leaves them empty (tencent), and an auditor may fall back to the
-	// caller's AuditQuery hints (xiaomi, which has no review API and infers
-	// state by comparing our submitted version against the live one).
+	// caller's AuditQuery hints (e.g. xiaomi, which reports the live build
+	// separately and exposes no review decision).
 	VersionName string `json:"version_name,omitempty"`
 	VersionCode int32  `json:"version_code,omitempty"`
 	// LiveVersionName/LiveVersionCode are the version currently published
