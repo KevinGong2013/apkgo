@@ -23,7 +23,7 @@ func TestAuditFromRecording(t *testing.T) {
 	if !ok || res.Error != "" {
 		t.Fatalf("audit: ok=%v error=%q", ok, res.Error)
 	}
-	if res.State != store.AuditWithdrawn || res.VersionName != "1.9.6" || res.VersionCode != 4235 {
+	if res.State != store.AuditWithdrawn || res.Detail != "上架状态：待上架" || res.VersionName != "1.9.6" || res.VersionCode != 4235 {
 		t.Errorf("result = %+v", res)
 	}
 
@@ -54,5 +54,16 @@ func TestDispatchersAcceptNilContext(t *testing.T) {
 	}
 	if _, err := store.CreateContext(ctx, "vivo", map[string]string{}); err == nil {
 		t.Error("CreateContext(nil ctx) with no credentials succeeded")
+	}
+}
+
+func TestAuditOfficialNumericVersionCode(t *testing.T) {
+	ex := httptrace.Exchange{Store: "vivo", Method: "POST", URL: vivoBaseURL, Status: 200,
+		Response: &httptrace.Message{JSON: []byte(`{"code":0,"data":{"status":3,"saleStatus":1,"versionCode":26,"versionName":"1.0.2"}}`)},
+	}
+	ctx := httptrace.WithReplay(context.Background(), httptrace.Replay([]httptrace.Exchange{ex}))
+	result, _ := store.QueryAudit(ctx, "vivo", map[string]string{"access_key": "key", "access_secret": "secret"}, store.AuditQuery{Package: "com.example.app"})
+	if result.Error != "" || result.State != store.AuditApproved || result.VersionCode != 26 || result.Detail != "上架状态：已上架" {
+		t.Fatalf("result = %+v", result)
 	}
 }
