@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -108,8 +109,16 @@ func audit(ctx context.Context, cfg map[string]string, q store.AuditQuery) store
 	}
 	res.State, res.Detail = mapVivoAuditState(int(app.Status))
 	res.VersionName = app.VersionName
-	if vc, err := strconv.ParseInt(strings.TrimSpace(app.VersionCode), 10, 32); err == nil {
-		res.VersionCode = int32(vc)
+	if app.VersionCode > 0 && app.VersionCode <= math.MaxInt32 {
+		res.VersionCode = int32(app.VersionCode)
+	}
+	// saleStatus describes availability independently of the review decision.
+	saleStatuses := map[string]string{"0": "待上架", "1": "已上架", "2": "已下架"}
+	if sale, ok := saleStatuses[strings.Trim(string(app.SaleStatus), `"`)]; ok {
+		if res.Detail != "" {
+			res.Detail += "；"
+		}
+		res.Detail += "上架状态：" + sale
 	}
 	return res
 }
@@ -686,7 +695,7 @@ type uploadResp struct {
 type lenientInt int
 
 func (n *lenientInt) UnmarshalJSON(b []byte) error {
-	s := strings.Trim(string(b), `"`)
+	s := strings.TrimSpace(strings.Trim(string(b), `"`))
 	if s == "" || s == "null" {
 		return nil
 	}
@@ -700,11 +709,12 @@ func (n *lenientInt) UnmarshalJSON(b []byte) error {
 // vivo returns more (app name in zh, online state, etc.) but we only
 // surface what the doctor / audit / listing paths report.
 type appDetails struct {
-	PackageName string     `json:"packageName"`
-	AppName     string     `json:"appName"`
-	VersionName string     `json:"versionName"`
-	VersionCode string     `json:"versionCode"`
-	Status      lenientInt `json:"status"` // 审核状态: 1草稿/2待审核/3通过/4不通过/5撤销
+	PackageName string          `json:"packageName"`
+	AppName     string          `json:"appName"`
+	VersionName string          `json:"versionName"`
+	VersionCode lenientInt      `json:"versionCode"`
+	SaleStatus  json.RawMessage `json:"saleStatus"`
+	Status      lenientInt      `json:"status"` // 审核状态: 1草稿/2待审核/3通过/4不通过/5撤销
 
 	// Listing (商店资料), read by `apkgo listing`.
 	SimpleDesc string `json:"simpleDesc"` // 一句话简介
@@ -802,7 +812,7 @@ func diagnose(ctx context.Context, cfg map[string]string, hint store.DiagnoseHin
 		probes = append(probes, store.Probe{Name: "app-info", Status: "fail", Error: fmt.Sprintf("no app found for package %s under this developer account", hint.Package)})
 		return probes
 	}
-	detail := fmt.Sprintf("%s → %q versionCode=%s versionName=%s", app.PackageName, app.AppName, app.VersionCode, app.VersionName)
+	detail := fmt.Sprintf("%s → %q versionCode=%d versionName=%s", app.PackageName, app.AppName, app.VersionCode, app.VersionName)
 	probes = append(probes, store.Probe{Name: "app-info", Status: "ok", Detail: detail})
 	return probes
 }

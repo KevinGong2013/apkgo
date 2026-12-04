@@ -2,9 +2,11 @@ package vivo
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/KevinGong2013/apkgo/v4/pkg/apkgo"
 	"github.com/KevinGong2013/apkgo/v4/pkg/httptrace"
 	"github.com/KevinGong2013/apkgo/v4/pkg/store"
 )
@@ -23,7 +25,7 @@ func TestAuditFromRecording(t *testing.T) {
 	if !ok || res.Error != "" {
 		t.Fatalf("audit: ok=%v error=%q", ok, res.Error)
 	}
-	if res.State != store.AuditWithdrawn || res.VersionName != "1.9.6" || res.VersionCode != 4235 {
+	if res.State != store.AuditWithdrawn || res.Detail != "上架状态：待上架" || res.VersionName != "1.9.6" || res.VersionCode != 4235 {
 		t.Errorf("result = %+v", res)
 	}
 
@@ -54,5 +56,46 @@ func TestDispatchersAcceptNilContext(t *testing.T) {
 	}
 	if _, err := store.CreateContext(ctx, "vivo", map[string]string{}); err == nil {
 		t.Error("CreateContext(nil ctx) with no credentials succeeded")
+	}
+}
+
+func TestAuditReviewAndSaleStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status       int
+		saleStatus   any // nil omits the optional field
+		wantState    store.AuditState
+		wantDetail   string
+		wantResolved bool
+	}{
+		{"approved and on sale", 3, 1, store.AuditApproved, "上架状态：已上架", true},
+		{"approved pending scheduled release", 3, 0, store.AuditApproved, "上架状态：待上架", true},
+		{"approved and off sale", 3, 2, store.AuditApproved, "上架状态：已下架", true},
+		{"approved with no sale status", 3, nil, store.AuditApproved, "", true},
+		{"under review with sale status", 2, 1, store.AuditReviewing, "上架状态：已上架", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := map[string]any{"status": tc.status, "versionCode": 26, "versionName": "1.0.2"}
+			if tc.saleStatus != nil {
+				data["saleStatus"] = tc.saleStatus
+			}
+			body, err := json.Marshal(map[string]any{"code": 0, "data": data})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ex := httptrace.Exchange{Store: "vivo", Method: "POST", URL: vivoBaseURL, Status: 200,
+				Response: &httptrace.Message{JSON: body},
+			}
+			ctx := httptrace.WithReplay(context.Background(), httptrace.Replay([]httptrace.Exchange{ex}))
+			result, ok := store.QueryAudit(ctx, "vivo", map[string]string{"access_key": "key", "access_secret": "secret"}, store.AuditQuery{Package: "com.example.app"})
+			if !ok || result.Error != "" || result.State != tc.wantState || result.VersionCode != 26 || result.Detail != tc.wantDetail {
+				t.Fatalf("result = %+v (supported=%t)", result, ok)
+			}
+			// The watch loop stops on this same report-level predicate.
+			report := apkgo.AuditReport{Stores: []apkgo.AuditStoreResult{{AuditResult: result, Supported: ok}}}
+			if got := report.AllResolved(); got != tc.wantResolved {
+				t.Errorf("AllResolved() = %t, want %t", got, tc.wantResolved)
+			}
+		})
 	}
 }
