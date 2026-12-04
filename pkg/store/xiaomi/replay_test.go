@@ -22,7 +22,7 @@ func TestAuditFromRecording(t *testing.T) {
 	if !ok || res.Error != "" {
 		t.Fatalf("audit: ok=%v error=%q", ok, res.Error)
 	}
-	if res.State != store.AuditApproved || res.VersionName != "1.9.5" || res.VersionCode != 4234 || res.LiveVersionCode != 4234 {
+	if res.State != store.AuditApproved || res.VersionName != "1.9.5" || res.LiveVersionName != "1.9.5" || res.VersionCode != 4234 || res.LiveVersionCode != 4234 {
 		t.Errorf("result = %+v", res)
 	}
 
@@ -34,11 +34,37 @@ func TestAuditFromRecording(t *testing.T) {
 	if !strings.Contains(strings.Join(form["RequestData"], ""), `"packageName":"com.example.app"`) || len(form["SIG"]) != 1 {
 		t.Errorf("request form = %v", form)
 	}
+}
 
-	// The same answer for a newer submission means it is still in review.
-	rp, _ = httptrace.ReplayFile("testdata/audit-live.trace.jsonl")
-	q.VersionName, q.VersionCode = "1.9.6", 4235
-	if res, _ = store.QueryAudit(httptrace.WithReplay(context.Background(), rp), "xiaomi", cfg, q); res.State != store.AuditReviewing || res.VersionCode != 4235 || res.LiveVersionCode != 4234 {
-		t.Errorf("newer submission: %+v", res)
+func TestAuditUsesOnlineVersionCode(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		response              string
+		target, version, live int32
+		wantState             store.AuditState
+	}{
+		{"package only, new build not on sale", `{"versionCode":30,"versionName":"1.0.2","onlineVersionCode":29}`, 0, 30, 29, store.AuditUnknown},
+		{"requested build not on sale", `{"versionCode":30,"onlineVersionCode":29}`, 30, 30, 29, store.AuditUnknown},
+		{"requested build on sale", `{"versionCode":30,"versionName":"1.0.2","onlineVersionCode":29}`, 29, 29, 29, store.AuditApproved},
+		{"different newer build on sale", `{"versionCode":30,"onlineVersionCode":30}`, 29, 29, 30, store.AuditUnknown},
+		{"nothing on sale", `{"versionCode":30,"onlineVersionCode":0}`, 0, 30, 0, store.AuditUnknown},
+		{"missing online field", `{"versionCode":30}`, 0, 30, 0, store.AuditUnknown},
+		{"missing package version", `{"onlineVersionCode":29}`, 0, 0, 29, store.AuditUnknown},
+		{"both codes zero", `{"versionCode":0,"onlineVersionCode":0}`, 0, 0, 0, store.AuditUnknown},
+		{"no package record", "null", 30, 30, 0, store.AuditUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ex := httptrace.Exchange{Store: "xiaomi", Method: "POST", Status: 200,
+				URL: xiaomiBaseURL + "/dev/query", Response: &httptrace.Message{
+					Headers: map[string]string{"Content-Type": "application/json"},
+					JSON:    []byte(`{"result":0,"packageInfo":` + tc.response + "}"),
+				},
+			}
+			ctx := httptrace.WithReplay(context.Background(), httptrace.Replay([]httptrace.Exchange{ex}))
+			result, _ := store.QueryAudit(ctx, "xiaomi", map[string]string{"email": "dev@example.com", "private_key": "password"}, store.AuditQuery{Package: "com.example.app", VersionCode: tc.target})
+			if result.Error != "" || result.State != tc.wantState || result.LiveVersionCode != tc.live || result.LiveVersionName != "" || result.VersionCode != tc.version {
+				t.Fatalf("result = %+v", result)
+			}
+		})
 	}
 }

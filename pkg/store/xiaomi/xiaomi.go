@@ -53,15 +53,8 @@ func init() {
 	store.RegisterAuditor("xiaomi", audit)
 }
 
-// audit is registered with `apkgo audit`. Xiaomi exposes no review-status
-// API (the developer FAQ states it is "暂时没有开放"), so we infer the state
-// by version comparison: /dev/query returns the version currently live on
-// the store, and AuditQuery carries the version we last submitted. A
-// submitted version higher than the live one means our update is still
-// pending review (reviewing); equal — or our hint missing — means the live
-// store already serves it (approved). Xiaomi can't distinguish a rejected
-// submission from an in-review one (both leave the live version unchanged),
-// so a pending version is reported as reviewing.
+// Xiaomi's /dev/query distinguishes the package version from the version
+// actually on sale (onlineVersionCode). It has no review-status field.
 func audit(ctx context.Context, cfg map[string]string, q store.AuditQuery) store.AuditResult {
 	res := store.AuditResult{Store: "xiaomi"}
 	s, err := New(cfg)
@@ -74,33 +67,34 @@ func audit(ctx context.Context, cfg map[string]string, q store.AuditQuery) store
 		res.Error = err.Error()
 		return res
 	}
-	const inferred = "小米无审核状态接口，依据版本推断"
+	res.State = store.AuditUnknown
+	res.Detail = "小米未开放审核状态查询"
+	res.VersionName, res.VersionCode = q.VersionName, q.VersionCode
 	if info == nil {
-		// Never uploaded under this account: a submitted version we know about
-		// is freshly pending; otherwise there's nothing to report.
-		if q.VersionCode > 0 {
-			res.State = store.AuditReviewing
-			res.Detail = "首次提交，等待小米审核（" + inferred + "）"
-			res.VersionName, res.VersionCode = q.VersionName, q.VersionCode
-		} else {
-			res.State = store.AuditUnknown
-			res.Detail = "该应用尚未在小米上架"
-		}
 		return res
 	}
-	res.LiveVersionName = info.VersionName
-	res.LiveVersionCode = int32(info.VersionCode)
-	if q.VersionCode > int32(info.VersionCode) {
-		// Our submission is newer than what's live → still pending review.
-		res.State = store.AuditReviewing
-		res.Detail = fmt.Sprintf("提交版本 %d 高于在架版本 %d，等待上线（%s）", q.VersionCode, info.VersionCode, inferred)
-		res.VersionName, res.VersionCode = q.VersionName, q.VersionCode
-	} else {
-		// Live version already matches (or exceeds) our submission → approved.
-		res.State = store.AuditApproved
-		res.Detail = "在架版本已是最新（" + inferred + "）"
+	// A package-only query targets the package version Xiaomi reports.
+	// An explicit build stays the target even if another build is newer.
+	if q.VersionCode == 0 {
 		res.VersionName, res.VersionCode = info.VersionName, int32(info.VersionCode)
 	}
+	if info.OnlineVersionCode == nil {
+		return res
+	}
+	res.LiveVersionCode = *info.OnlineVersionCode
+	if res.LiveVersionCode == 0 {
+		res.Detail += "，目前无在架版本"
+		return res
+	}
+	if int(res.LiveVersionCode) == info.VersionCode {
+		res.LiveVersionName = info.VersionName
+	}
+	if res.VersionCode > 0 && res.VersionCode == res.LiveVersionCode {
+		res.State = store.AuditApproved
+		res.Detail = fmt.Sprintf("目标构建 %d 已在架", res.LiveVersionCode)
+		return res
+	}
+	res.Detail += fmt.Sprintf("，当前在架构建号为 %d", res.LiveVersionCode)
 	return res
 }
 
@@ -567,10 +561,11 @@ func extractIcon(pf store.PackageFile) (string, error) {
 }
 
 type packageInfo struct {
-	AppName     string `json:"appName"`
-	PackageName string `json:"packageName"`
-	VersionCode int    `json:"versionCode"`
-	VersionName string `json:"versionName"`
+	OnlineVersionCode *int32 `json:"onlineVersionCode"`
+	AppName           string `json:"appName"`
+	PackageName       string `json:"packageName"`
+	VersionCode       int    `json:"versionCode"`
+	VersionName       string `json:"versionName"`
 }
 
 // probePackage is what diagnose queries when it has no package hint. Nobody
