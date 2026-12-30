@@ -41,6 +41,10 @@ type fakeOppo struct {
 	// refuse_reason
 	infoVersion, infoAudit, infoAuditCode, infoRefuse string
 	infoTestDesc                                      string // test_desc app/info returns (测试附加说明)
+	// qualification URLs /app/info returns. infoQualificationsAbsent omits
+	// the keys entirely so tests can cover both empty and absent.
+	infoICPURL, infoSpecialURL, infoSpecialFileURL, infoOtherCetificateURL string
+	infoQualificationsAbsent                                               bool
 	// laterInfo is how app/info calls after the first (the upload's own
 	// query) fail: "errno" answers an errno, "504" keeps timing out;
 	// "" = they work.
@@ -124,7 +128,7 @@ func newFakeOppo(t *testing.T) *fakeOppo {
 				writeJSON(w, map[string]any{"errno": 500, "message": "系统繁忙", "data": []any{}})
 				return
 			}
-			writeJSON(w, map[string]any{"errno": 0, "data": map[string]any{
+			data := map[string]any{
 				"app_name":    "Test App",
 				"summary":     oldSummary,
 				"detail_desc": oldDesc,
@@ -137,7 +141,14 @@ func newFakeOppo(t *testing.T) *fakeOppo {
 				"audit_status":      f.infoAuditCode,
 				"audit_status_name": f.infoAudit,
 				"refuse_reason":     f.infoRefuse,
-			}})
+			}
+			if !f.infoQualificationsAbsent {
+				data["icp_url"] = f.infoICPURL
+				data["special_url"] = f.infoSpecialURL
+				data["special_file_url"] = f.infoSpecialFileURL
+				data["other_cetificate_url"] = f.infoOtherCetificateURL
+			}
+			writeJSON(w, map[string]any{"errno": 0, "data": data})
 		case "/resource/v1/upload/get-upload-url":
 			f.record("upload-url")
 			writeJSON(w, map[string]any{"errno": 0, "data": map[string]any{

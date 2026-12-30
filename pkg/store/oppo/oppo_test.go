@@ -604,3 +604,68 @@ func TestPublishTestDesc(t *testing.T) {
 		})
 	}
 }
+
+// /app/upd is a full-profile submit. Qualification URLs that /app/info
+// already holds must be echoed back verbatim, including a comma-separated
+// special_url (OPPO's 11004 example ends with trailing commas). Empty or
+// absent values must not invent a URL.
+func TestPublishPreservesQualificationURLs(t *testing.T) {
+	const (
+		icpURL             = "https://beian.example.com/icp"
+		specialURL         = "https://files.example.com/special.jpg,,"
+		specialFileURL     = "https://files.example.com/special.zip"
+		otherCetificateURL = "https://files.example.com/other.zip"
+	)
+
+	t.Run("echoes stored values", func(t *testing.T) {
+		f := newFakeOppo(t)
+		f.infoICPURL = icpURL
+		f.infoSpecialURL = specialURL
+		f.infoSpecialFileURL = specialFileURL
+		f.infoOtherCetificateURL = otherCetificateURL
+
+		if res := f.store().Upload(context.Background(), uploadRequest(t, nil)); !res.Success {
+			t.Fatalf("upload failed: %s", res.Error)
+		}
+		_, upd := f.seen()
+		for _, tc := range []struct{ key, want string }{
+			{"icp_url", icpURL},
+			{"special_url", specialURL},
+			{"special_file_url", specialFileURL},
+			{"other_cetificate_url", otherCetificateURL},
+		} {
+			if got := upd.Get(tc.key); got != tc.want {
+				t.Errorf("%s = %q, want %q", tc.key, got, tc.want)
+			}
+		}
+		if _, ok := upd["other_certificate_url"]; ok {
+			t.Error("sent other_certificate_url; OPPO's field is other_cetificate_url")
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		absent bool
+	}{
+		{"empty", false},
+		{"absent", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeOppo(t)
+			f.infoQualificationsAbsent = tc.absent
+
+			if res := f.store().Upload(context.Background(), uploadRequest(t, nil)); !res.Success {
+				t.Fatalf("upload failed: %s", res.Error)
+			}
+			_, upd := f.seen()
+			for _, key := range []string{"icp_url", "special_url", "special_file_url"} {
+				if got := upd.Get(key); got != "" {
+					t.Errorf("%s = %q, want empty", key, got)
+				}
+			}
+			if _, ok := upd["other_cetificate_url"]; ok {
+				t.Errorf("other_cetificate_url = %q, want it omitted when empty", upd.Get("other_cetificate_url"))
+			}
+		})
+	}
+}

@@ -649,6 +649,19 @@ func (s *Store) publish(ctx context.Context, req *store.UploadRequest, app *appD
 	}
 	values.Set("copyright_url", copyrightURL)
 	values.Set("electronic_cert_url", app.ElectronicCertURL)
+	// /app/upd submits the full app profile: omitted optional qualification
+	// fields are stored as empty. Echo what /app/info already has so a
+	// version update does not wipe ICP or 特殊类证书. Values are strings
+	// (special_url may be a comma-separated list, as in the 11004 example)
+	// and are passed back verbatim.
+	values.Set("icp_url", app.ICPURL)
+	values.Set("special_url", app.SpecialURL)
+	values.Set("special_file_url", app.SpecialFileURL)
+	// other_cetificate_url (OPPO's spelling) is returned only for cooperative
+	// games; send it when /app/info has a value.
+	if app.OtherCetificateURL != "" {
+		values.Set("other_cetificate_url", app.OtherCetificateURL)
+	}
 	// OPPO's /app/info returns the business contact fields with stray leading
 	// whitespace (observed " 2052576764@qq.com"), which /app/upd then rejects
 	// as [800002] 商务联系邮箱格式不正确. Trim before echoing them back.
@@ -824,28 +837,32 @@ func (s *Store) sign(data url.Values) url.Values {
 // Data types
 
 type appData struct {
-	AppName           string `json:"app_name"`
-	SecondCategoryID  string `json:"second_category_id"`
-	ThirdCategoryID   string `json:"third_category_id"`
-	Summary           string `json:"summary"`
-	DetailDesc        string `json:"detail_desc"`
-	TestDesc          string `json:"test_desc"` // 测试附加说明; echoed on /app/upd when the caller doesn't supply one
-	PrivacySourceURL  string `json:"privacy_source_url"`
-	IconURL           string `json:"icon_url"`
-	PicURL            string `json:"pic_url"`
-	CopyrightURL      string `json:"copyright_url"`
-	ElectronicCertURL string `json:"electronic_cert_url"` // 电子版权证书; copyright_url 已弃用,改用此字段
-	BusinessUsername  string `json:"business_username"`
-	BusinessEmail     string `json:"business_email"`
-	BusinessMobile    string `json:"business_mobile"`
-	AgeLevel          string `json:"age_level"`
-	AdaptiveEquipment string `json:"adaptive_equipment"`
-	CustomerContact   string `json:"customer_contact"`
-	AuditStatus       string `json:"audit_status"`      // numeric code (审核状态对照表 not published in the API传包 docs)
-	AuditStatusName   string `json:"audit_status_name"` // human label, e.g. "上线" / "审核中"
-	RefuseReason      string `json:"refuse_reason"`
-	VersionName       string `json:"version_name"` // 版本名称
-	VersionCode       string `json:"version_code"` // 版本号 (returned as a string)
+	AppName            string `json:"app_name"`
+	SecondCategoryID   string `json:"second_category_id"`
+	ThirdCategoryID    string `json:"third_category_id"`
+	Summary            string `json:"summary"`
+	DetailDesc         string `json:"detail_desc"`
+	TestDesc           string `json:"test_desc"` // 测试附加说明; echoed on /app/upd when the caller doesn't supply one
+	PrivacySourceURL   string `json:"privacy_source_url"`
+	IconURL            string `json:"icon_url"`
+	PicURL             string `json:"pic_url"`
+	CopyrightURL       string `json:"copyright_url"`
+	ElectronicCertURL  string `json:"electronic_cert_url"`  // 电子版权证书; copyright_url 已弃用,改用此字段
+	ICPURL             string `json:"icp_url"`              // ICP 备案网址或备案号
+	SpecialURL         string `json:"special_url"`          // 特殊类证书; may be comma-separated URLs
+	SpecialFileURL     string `json:"special_file_url"`     // 特殊类证书压缩包
+	OtherCetificateURL string `json:"other_cetificate_url"` // 其他补充资质; OPPO's spelling, cooperative games
+	BusinessUsername   string `json:"business_username"`
+	BusinessEmail      string `json:"business_email"`
+	BusinessMobile     string `json:"business_mobile"`
+	AgeLevel           string `json:"age_level"`
+	AdaptiveEquipment  string `json:"adaptive_equipment"`
+	CustomerContact    string `json:"customer_contact"`
+	AuditStatus        string `json:"audit_status"`      // numeric code (审核状态对照表 not published in the API传包 docs)
+	AuditStatusName    string `json:"audit_status_name"` // human label, e.g. "上线" / "审核中"
+	RefuseReason       string `json:"refuse_reason"`
+	VersionName        string `json:"version_name"` // 版本名称
+	VersionCode        string `json:"version_code"` // 版本号 (returned as a string)
 }
 
 type uploadResultData struct {
