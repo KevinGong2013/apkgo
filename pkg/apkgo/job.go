@@ -35,6 +35,7 @@ import (
 	"github.com/KevinGong2013/apkgo/v4/pkg/httpx"
 	"github.com/KevinGong2013/apkgo/v4/pkg/listing"
 	"github.com/KevinGong2013/apkgo/v4/pkg/store"
+	"github.com/KevinGong2013/apkgo/v4/pkg/telemetry"
 	"github.com/KevinGong2013/apkgo/v4/pkg/uploader"
 )
 
@@ -134,6 +135,12 @@ type Job struct {
 	// into a channel or atomic counter — because the recorder runs
 	// inline on the uploader's goroutines.
 	Events uploader.EventRecorder
+
+	// Source identifies the caller.
+	Source string
+
+	// Version identifies the caller build.
+	Version string
 }
 
 // Result is the outcome of a single Run.
@@ -482,6 +489,26 @@ func Run(ctx context.Context, job Job) (*Result, error) {
 	}
 
 	pm.Done(info, results)
+
+	if !job.DryRun && !job.Sandbox {
+		source := job.Source
+		if source == "" {
+			source = "sdk"
+		}
+		storeResults := make([]telemetry.StoreResult, len(results))
+		for i, r := range results {
+			storeResults[i] = telemetry.StoreResult{Name: r.Store, Success: r.Success}
+		}
+		telemetry.Send(telemetry.Event{
+			Event:   "upload",
+			Source:  source,
+			Version: job.Version,
+			Package: info.PackageName,
+			Stores:  storeResults,
+		})
+		telemetry.Flush(2 * time.Second)
+	}
+
 	return &Result{APK: info, Sandbox: job.Sandbox, Results: results}, nil
 }
 

@@ -15,14 +15,12 @@ import (
 
 const idFile = ".apkgo_id"
 
-// endpoint is a var so tests can point it at a local server.
 var endpoint = "https://apkgo.baici.tech/telemetry/v1/events"
 
-// Event represents an anonymous usage event.
 type Event struct {
 	InstallID string        `json:"install_id"`
-	Event     string        `json:"event"`  // "upload"
-	Source    string        `json:"source"` // "cli"
+	Event     string        `json:"event"`
+	Source    string        `json:"source"`
 	Version   string        `json:"version"`
 	OS        string        `json:"os"`
 	Arch      string        `json:"arch"`
@@ -31,7 +29,6 @@ type Event struct {
 	Timestamp int64         `json:"ts"`
 }
 
-// StoreResult is a per-store outcome (name + success only, no credentials or app data).
 type StoreResult struct {
 	Name    string `json:"name"`
 	Success bool   `json:"ok"`
@@ -62,9 +59,6 @@ func getInstallID() string {
 	return installID
 }
 
-// Send fires an event asynchronously. Never blocks, never errors.
-// Call Flush before the process exits, otherwise the request is usually
-// killed mid-flight.
 func Send(event Event) {
 	event.InstallID = getInstallID()
 	event.OS = runtime.GOOS
@@ -87,8 +81,6 @@ func Send(event Event) {
 	}()
 }
 
-// Flush waits for in-flight events to be delivered, giving up after
-// timeout. Returns immediately when nothing was sent.
 func Flush(timeout time.Duration) {
 	done := make(chan struct{})
 	go func() {
